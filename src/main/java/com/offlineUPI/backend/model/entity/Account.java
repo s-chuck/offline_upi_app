@@ -123,7 +123,7 @@ public class Account {
     public boolean hasSufficientBalance(BigDecimal amount) {
         // compareTo returns: -1 (less), 0 (equal), 1 (greater)
         return balance.compareTo(amount) >= 0;
-    }           
+    }
 
     public void debit(BigDecimal amount) {
         if (!hasSufficientBalance(amount)) {
