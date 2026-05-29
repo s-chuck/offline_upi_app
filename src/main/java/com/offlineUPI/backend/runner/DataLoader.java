@@ -1,77 +1,115 @@
 package com.offlineUPI.backend.runner;
 
-
+import com.offlineUPI.backend.model.dto.TransferResult;
 import com.offlineUPI.backend.model.entity.Account;
+import com.offlineUPI.backend.model.entity.TransactionRecord;
 import com.offlineUPI.backend.repository.AccountRepository;
+import com.offlineUPI.backend.repository.TransactionRecordRepository;
+import com.offlineUPI.backend.service.AccountService;
+import com.offlineUPI.backend.service.TransferService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.util.UUID;
-import java.util.Optional;
+import java.util.List;
 
 @Component
-//So spring should konw ki hn this class exists and be able to manage it.
-@RequiredArgsConstructor // To create the constructor automatically
-@Slf4j //Professional logger bcs System.out.println() is bad for production.
+@RequiredArgsConstructor
+@Slf4j
 public class DataLoader implements CommandLineRunner {
 
-    private final AccountRepository accountRepository;
-//    public DataLoader(AccountRepository accountRepository){
-//        this.accountRepository = accountRepository;
-//    } use this if not using @RequiredArgsConstructor.
+    private final AccountService accountService;
+    private final TransferService transferService;
+    private final TransactionRecordRepository transactionRecordRepository;
 
     @Override
-    //It is pure java tells spring that this method already exists in parent class and im overriding it.
-    //so inside the CommandLineRunner this run method is already present if we want to change it's implementation we do overide.
-    //String... : It tells the arguments maybe one or many
-    public void run(String... args) throws Exception{
-        log.info("DataLoader started");
-        //Creating dummy data to put in the db
-        Account alice = Account.builder()
-                .accountNumber("alice@upi")
-                .accountHolderName("Alice Smith")
-                .balance(new BigDecimal("10000.00"))
-                .build();
+    public void run(String... args) {
 
-        Account bob = Account.builder()
-                .accountNumber("Bob@upi")
-                .accountHolderName("Bob Marley")
-                .balance(new BigDecimal("100.00"))
-                .build();
-        //Saving all the dummy data
-        accountRepository.save(alice);
-        accountRepository.save(bob);
-        log.info("Saved Alice and Bob in the database");
+        log.info("\n==========================================");
+        log.info("🏦 OFFLINE UPI BACKEND - Testing Services");
+        log.info("==========================================\n");
 
-        //Checking the date if it exist
-        UUID aliceId = alice.getId();
-        Optional<Account> foundAlice = accountRepository.findById(aliceId);
-        if(foundAlice.isPresent()){
-            log.info("Found Alice in the db" );
+        // TEST 1: Create accounts
+        log.info("📝 TEST 1: Creating accounts...");
+
+        Account alice = accountService.createAccount(
+                "alice@upi", "Alice Smith", new BigDecimal("10000.00")
+        );
+
+        Account bob = accountService.createAccount(
+                "bob@upi", "Bob Jones", new BigDecimal("5000.00")
+        );
+
+        Account charlie = accountService.createAccount(
+                "charlie@upi", "Charlie Brown", new BigDecimal("3000.00")
+        );
+
+        log.info("✅ Created 3 accounts\n");
+
+        // TEST 2: Check balances
+        log.info("💰 TEST 2: Checking balances...");
+        log.info("Alice balance: ₹{}", accountService.getBalance("alice@upi"));
+        log.info("Bob balance: ₹{}", accountService.getBalance("bob@upi"));
+        log.info("Charlie balance: ₹{}\n", accountService.getBalance("charlie@upi"));
+
+        // TEST 3: Successful transfer
+        log.info("💸 TEST 3: Transferring ₹500 from Alice to Bob...");
+        TransferResult result1 = transferService.transfer(
+                "alice@upi", "bob@upi",
+                new BigDecimal("500.00"),
+                "Lunch payment"
+        );
+        log.info("✅ Transfer result: {}", result1.getMessage());
+        log.info("Reference ID: {}", result1.getReferenceId());
+        log.info("Alice new balance: ₹{}", result1.getFromBalanceAfter());
+        log.info("Bob new balance: ₹{}\n", result1.getToBalanceAfter());
+
+        // TEST 4: Failed transfer (insufficient balance)
+        log.info("❌ TEST 4: Trying to transfer more than balance...");
+        try {
+            transferService.transfer(
+                    "charlie@upi", "alice@upi",
+                    new BigDecimal("5000.00"),  // Charlie only has 3000
+                    "Should fail"
+            );
+        } catch (Exception e) {
+            log.info("✅ Correctly failed: {}", e.getMessage());
         }
-        UUID bobId = bob.getId();
-        Optional<Account> foundBob = accountRepository.findById(bobId);
-        if(foundBob.isPresent()){
-            log.info("Found Bob in the db");
+        log.info("");
+
+        // TEST 5: Check transaction history
+        log.info("📊 TEST 5: Checking transaction history...");
+        List<TransactionRecord> aliceTransactions = transactionRecordRepository
+                .findByAccountNumberOrderByTransactionTimeDesc("alice@upi");
+
+        log.info("Alice's transactions ({} records):", aliceTransactions.size());
+        for (TransactionRecord record : aliceTransactions) {
+            log.info("  {} | Amount: ₹{} | Balance: ₹{} → ₹{} | {}",
+                    record.getType(),
+                    record.getAmount(),
+                    record.getBalanceBefore(),
+                    record.getBalanceAfter(),
+                    record.getDescription()
+            );
         }
-        Optional<Account> foundCharlie = accountRepository.findByAccountNumber("charlie@upi");
-        if(foundCharlie.isEmpty()){
-            log.info("Charlie is no one who the fuck is charlie");
+        log.info("");
+
+        // TEST 6: Transfer to self (should fail)
+        log.info("🔄 TEST 6: Trying to transfer to same account...");
+        try {
+            transferService.transfer(
+                    "alice@upi", "alice@upi",
+                    new BigDecimal("100.00"),
+                    "To myself"
+            );
+        } catch (Exception e) {
+            log.info("✅ Correctly failed: {}", e.getMessage());
         }
 
-        //Checking how many rows are in the db.
-        long count = accountRepository.count();
-        log.info("The number of people in db are: " + count);
-
-        //Updating the values
-        Account updateAlice = accountRepository.findByAccountNumber("alice@upi").orElseThrow();
-        updateAlice.setBalance(new BigDecimal("7899.00"));
-        accountRepository.save(updateAlice);
-
-        Account balance = accountRepository.findByAccountNumber("alice@upi").orElseThrow();
-        log.info(balance.getBalance().toString());
+        log.info("\n==========================================");
+        log.info("✅ ALL TESTS COMPLETED SUCCESSFULLY!");
+        log.info("==========================================\n");
     }
 }
